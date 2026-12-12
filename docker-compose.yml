@@ -1,0 +1,37 @@
+# FIMI France: Postgres 16 + pgvector on your own machine.
+#   cp .env.example .env
+#   (put the dump file into ./dumps/)
+#   docker compose up -d --wait
+# On the first start of an empty volume the container creates the schemas (init/0*.sql), restores the newest
+# ./dumps/*.dump (init/90_restore.sh) and creates the logins from .env (init/95_logins.sh). Later starts skip all that.
+name: fimi
+services:
+  db:
+    image: ${PGVECTOR_IMAGE:-pgvector/pgvector:1.0.0-pg16}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: fimi
+      POSTGRES_USER: ${POSTGRES_USER:-fimi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
+      AGENT_PASSWORD: ${AGENT_PASSWORD:?copy .env.example to .env first}
+      VANYA_PASSWORD: ${VANYA_PASSWORD:?copy .env.example to .env first}
+      CLUSTERING_PASSWORD: ${CLUSTERING_PASSWORD:?copy .env.example to .env first}
+    command: >
+      postgres -c shared_buffers=${PG_SHARED_BUFFERS:-1GB} -c maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-1GB}
+               -c max_wal_size=4GB -c work_mem=64MB
+    ports:
+      - "127.0.0.1:${PG_PORT:-5432}:5432"       # this machine only
+    shm_size: ${PG_SHM_SIZE:-2g}                # keep above maintenance_work_mem, or HNSW builds fail
+    healthcheck:                                # healthy only after the first-start restore has finished
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-fimi} -d fimi"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30m
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+      - ./sql:/sql:ro
+      - ./dumps:/dumps:ro
+volumes:
+  pgdata:

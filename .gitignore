@@ -1,0 +1,6 @@
+.env
+dumps/*
+!dumps/.gitkeep
+!dumps/SHA256SUMS
+__pycache__/
+.venv/
