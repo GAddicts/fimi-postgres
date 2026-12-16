@@ -133,6 +133,25 @@ python examples/vector_search.py "blocage des lycées"
   JOIN з текстами роби лише ззовні, навколо підзапиту з `ORDER BY ... LIMIT k`;
 - новий вид запиту перевір `EXPLAIN`: має бути `Index Scan using emb_hnsw_me5_small`.
 
+## Нова модель ембедингів
+
+Готові вектори однієї моделі (parquet з `message_id` і `.npy`, рядок у рядок) завантажує `examples/load_embeddings.py`
+під власником `fimi`; потім він будує HNSW-індекс цієї моделі:
+
+```bash
+python examples/load_embeddings.py --model-id bge-m3 --hf-name BAAI/bge-m3 \
+    --ids ids.parquet --vectors embeddings.npy --half
+```
+
+- `message_id` у формі бази (`x.com:1846...`, `news:<doc_id>`); вектор пишеться як вектор усього повідомлення
+  (`chunk_no = 0`), рядки без повідомлення в `core` пропускаються і рахуються.
+- `--half` будує індекс на `halfvec` (fp16): удвічі менший за `vector`. На 1,47 млн векторів BGE-M3 (1024 виміри)
+  він повертав 96 зі 100 найближчих, які дає точний перебір, при `hnsw.ef_search = 400`, за 14 мс замість 3 с.
+  Запити тоді кастують обидва боки в `halfvec`: `embedding::halfvec(1024) <=> %(q)s::halfvec(1024)`.
+- Функцію `vec.create_hnsw_index` задає `sql/08_hnsw_index.sql` (на першому старті її застосовує
+  `init/92_vec_functions.sh`). У базі, піднятій раніше, застосуй файл один раз:
+  `docker compose exec -T db psql -U fimi -d fimi -f /sql/08_hnsw_index.sql`.
+
 ## Корисні команди
 
 | Команда | Що робить |

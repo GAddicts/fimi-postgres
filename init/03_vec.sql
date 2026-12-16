@@ -31,23 +31,5 @@ CREATE TABLE IF NOT EXISTS vec.embeddings (
 );
 CREATE INDEX IF NOT EXISTS embeddings_model_time ON vec.embeddings (model_id, posted_at);
 
--- Build (or rebuild) the HNSW index for one model. Run after loading its vectors:
---   SET maintenance_work_mem = '4GB';  SELECT vec.create_hnsw_index('me5-base');
--- Queries must repeat the same cast and model filter to use it:
---   SELECT message_id, chunk_no FROM vec.embeddings
---   WHERE model_id = 'me5-base'
---   ORDER BY embedding::vector(768) <=> $1::vector(768) LIMIT 20;
-CREATE OR REPLACE FUNCTION vec.create_hnsw_index(p_model text, p_m int DEFAULT 16, p_ef int DEFAULT 64)
-RETURNS text LANGUAGE plpgsql AS $$
-DECLARE
-    d int; dist text; ops text; idx text;
-BEGIN
-    SELECT dims, distance INTO d, dist FROM vec.models WHERE model_id = p_model;
-    IF d IS NULL THEN RAISE EXCEPTION 'unknown model %', p_model; END IF;
-    ops := CASE dist WHEN 'cosine' THEN 'vector_cosine_ops' WHEN 'l2' THEN 'vector_l2_ops' ELSE 'vector_ip_ops' END;
-    idx := 'emb_hnsw_' || regexp_replace(lower(p_model), '[^a-z0-9]+', '_', 'g');
-    EXECUTE format('DROP INDEX IF EXISTS vec.%I', idx);
-    EXECUTE format('CREATE INDEX %I ON vec.embeddings USING hnsw ((embedding::vector(%s)) %s) WITH (m = %s, ef_construction = %s) WHERE model_id = %L',
-                   idx, d, ops, p_m, p_ef, p_model);
-    RETURN idx;
-END $$;
+-- The HNSW index builder, vec.create_hnsw_index, is defined in sql/08_hnsw_index.sql, which init/92_vec_functions.sh
+-- applies after the dump is restored (the restore replaces this schema, functions included).
